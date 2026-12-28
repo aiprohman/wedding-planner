@@ -227,6 +227,17 @@ nav.bot button.on .ic{background:var(--mustard)}
 nav.bot .ic svg{width:28px;height:28px;display:block;margin:0 auto}
 nav.bot .ic{padding:4px 12px}
 @keyframes wob{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg) translateY(-3px)}}
+.sync-pill{display:inline-flex;align-items:center;gap:6px;background:rgba(255,244,230,.16);color:var(--cream);border:1px solid rgba(255,244,230,.32);border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;margin-top:12px}
+.sync-dot{width:8px;height:8px;border-radius:50%;background:#A9BE98;flex-shrink:0}
+.sync-dot.busy{background:var(--mustard);animation:pulse 1s ease-in-out infinite}
+.sync-dot.err{background:#F08A9A}
+.sync-dot.off{background:#C8B6B0}
+.code-box{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--bg);border:1.5px solid var(--line);border-radius:14px;padding:10px 12px;margin:10px 0 14px;font-size:13px}
+.code-box code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:700;color:var(--maroon);word-break:break-all}
+.sync-help{margin-top:12px;padding:12px;border-radius:14px;background:#FFF4E6;border:1px solid var(--line);font-size:12.5px;color:var(--ink);line-height:1.45}
+.sync-help pre{margin-top:8px;padding:8px;border-radius:10px;background:#fff;border:1px solid var(--line);overflow-x:auto;font-size:11px;line-height:1.4}
+#toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translate(-50%,16px);background:var(--ink);color:var(--cream);padding:10px 16px;border-radius:999px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:90;max-width:90vw;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.22)}
+#toast.show{opacity:1;transform:translate(-50%,0)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -261,6 +272,7 @@ nav.bot .ic{padding:4px 12px}
 <div id="app"><div id="view"></div></div>
 <nav class="bot" id="bot"></nav>
 <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="fileIn" accept="image/*" multiple hidden>
 <input type="file" id="importIn" accept="application/json" hidden>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -372,23 +384,36 @@ function openForm(title,F,v,save,del){
     const o={};
     F.forEach(f=>{if(f.type==='photo'){o[f.k]=PEND[f.k]??v?.[f.k]??'';return;} const el=$('#f_'+f.k); if(el) o[f.k]=f.type==='number'?(+el.value||0):el.value.trim();});
     if(!o[F[0].k]) return;
-    save(o); closeM(); render();
+    const ops=save(o); closeM(); if(ops!==false) commit(ops);
   };
-  if(del) $('#fdel').onclick=()=>{del(); closeM(); render();};
+  if(del) $('#fdel').onclick=()=>{const ops=del(); closeM(); commit(ops);};
   F.forEach(f=>{if(f.type==='photo') $('#f_'+f.k).onchange=async e=>{const file=e.target.files[0]; if(file) PEND[f.k]=await compress(file);};});
 }
 function editItem(col,id){
   const it=id?S[col].find(x=>x.id==id):null;
   openForm(it?'Edit':'Tambah',CFG[col],it||{},o=>{
-    if(it) Object.assign(it,o); else S[col].push({id:nid(),done:false,paid:false,...o});
-    if(col==='events'){const ev=it||S[col][S[col].length-1]; gcalSend(ev).then(gid=>{if(gid){ev.gid=gid;render();}});}
-  },it?()=>{S[col]=S[col].filter(x=>x.id!=id)}:null);
+    let target=it;
+    if(it) Object.assign(it,o); else {target={id:nid(),done:false,paid:false,...o}; S[col].push(target);}
+    const ops=[];
+    if(col==='vendors'&&o.foto&&PEND.foto){
+      target.fotoId=target.fotoId||('vn_'+target.id);
+      mediaCache[target.fotoId]=o.foto;
+      ops.push({type:'put',id:target.fotoId,data:o.foto});
+    }
+    if(col==='events'){gcalSend(target).then(gid=>{if(gid){target.gid=gid;commit();}});}
+    return ops;
+  },it?()=>{
+    const ops=[];
+    if(col==='vendors'&&it.fotoId){delete mediaCache[it.fotoId]; ops.push({type:'del',id:it.fotoId});}
+    S[col]=S[col].filter(x=>x.id!=id);
+    return ops;
+  }:null);
 }
-function editInfo(){openForm('Info pernikahan',CFG.info,S,o=>Object.assign(S,o));}
-function closeM(){$('#modal').classList.remove('open');}
-function tog(col,id,k){const it=S[col].find(x=>x.id==id); if(it) it[k]=!it[k]; render();}
-function cycR(id){const g=S.guests.find(x=>x.id==id);const o=['Belum','Hadir','Tidak hadir'];g.rsvp=o[(o.indexOf(g.rsvp)+1)%3];render();}
-function cycD(id){const d=S.docs.find(x=>x.id==id);const o=['Belum','Proses','Siap'];d.st=o[(o.indexOf(d.st)+1)%3];render();}
+function editInfo(){openForm('Info pernikahan',CFG.info,S,o=>{Object.assign(S,o);});}
+function closeM(){$('#modal').classList.remove('open'); if(needRenderOnClose){needRenderOnClose=false; render();}}
+function tog(col,id,k){const it=S[col].find(x=>x.id==id); if(it) it[k]=!it[k]; commit();}
+function cycR(id){const g=S.guests.find(x=>x.id==id);if(!g)return;const o=['Belum','Hadir','Tidak hadir'];g.rsvp=o[(o.indexOf(g.rsvp)+1)%3];commit();}
+function cycD(id){const d=S.docs.find(x=>x.id==id);if(!d)return;const o=['Belum','Proses','Siap'];d.st=o[(o.indexOf(d.st)+1)%3];commit();}
 function go(k){cur=k;closeM();window.scrollTo(0,0);render();}
 function enter(){$('#intro').classList.add('hide');}
 function openMore(){
@@ -397,9 +422,17 @@ function openMore(){
   $('#modal').classList.add('open');
 }
 function pick(t){pickFor=t;$('#fileIn').click();}
-function compress(file){return new Promise(res=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,1000/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',.82));};im.src=r.result;};r.readAsDataURL(file);});}
+function compress(file){return new Promise(res=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,900/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));c.getContext('2d').drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',.72));};im.src=r.result;};r.readAsDataURL(file);});}
+function delPhoto(i){
+  const pid=S.photoIds&&S.photoIds[i];
+  S.photos.splice(i,1);
+  if(S.photoIds) S.photoIds.splice(i,1);
+  const ops=[];
+  if(pid){delete mediaCache[pid]; ops.push({type:'del',id:pid});}
+  closeM(); commit(ops);
+}
 function openPhoto(i){
-  $('#sheet').innerHTML=`<img src="${S.photos[i]}" alt="Foto ${i+1}" style="width:100%;border-radius:999px 999px 24px 24px"><div class="row"><button class="btn ghost" onclick="closeM()">Tutup</button><button class="btn rose" onclick="S.photos.splice(${i},1);closeM();render()">Hapus foto</button></div>`;
+  $('#sheet').innerHTML=`<img src="${S.photos[i]}" alt="Foto ${i+1}" style="width:100%;border-radius:999px 999px 24px 24px"><div class="row"><button class="btn ghost" onclick="closeM()">Tutup</button><button class="btn rose" onclick="delPhoto(${i})">Hapus foto</button></div>`;
   $('#modal').classList.add('open');
 }
 function exportData(){
@@ -434,6 +467,7 @@ V.home=()=>{
     <p class="kick">${esc(S.couple)}</p>
     <h1>${dl>0?`${dl} hari lagi`:'Selamat menikah!'}</h1>
     <p>${dt}${S.venue?' · '+esc(S.venue):''}</p>
+    <button class="sync-pill" onclick="go('export')" id="syncPill"><span class="sync-dot ${syncState}"></span><span>${esc(syncBadgeText())}</span></button>
     <div class="hbtns"><button class="btn mus" onclick="go('tasks')">Lihat persiapan</button><button class="btn light" onclick="editInfo()">Edit info</button></div>
     <div class="scal"></div>
   </section>
@@ -529,13 +563,26 @@ function exportXLS(){
 }
 function exportPDF(){
   const w=window.open('','_blank');
-  if(!w){alert('Izinkan pop-up untuk membuka PDF');return;}
+  if(!w){toast('Izinkan pop-up untuk membuka PDF');return;}
   w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Rangkuman ${esc(S.couple)}</title><style>body{font-family:Georgia,serif;color:#3A2A2A;padding:24px;max-width:820px;margin:auto}h1{color:#7B2D3B;font-weight:400;font-size:30px}h2{color:#7B2D3B;font-weight:400;font-size:18px;margin:22px 0 8px}table{width:100%;border-collapse:collapse;font-size:11px;margin-bottom:6px}td,th{border:1px solid #ddd;padding:5px 6px;text-align:left;vertical-align:top}th{background:#F8E1E6}tr{page-break-inside:avoid}</style></head><body>${docHTML()}</body></html>`);
   w.document.close(); w.focus(); setTimeout(()=>w.print(),500);
 }
-V.export=()=>ban('Ekspor & backup','Rangkuman untuk presentasi, Excel, dan cadangan data')+`
-  <div class="card" style="margin-top:-24px"><h3>Ekspor rangkuman</h3><p style="color:var(--mut);font-size:14px;margin-bottom:16px">PDF: pilih Simpan ke File atau Simpan PDF di layar cetak. Excel: file .xls berisi semua bagian dalam beberapa tabel.</p><div class="row" style="justify-content:flex-start;margin-top:0"><button class="btn" onclick="exportPDF()">Ekspor PDF</button><button class="btn ghost" onclick="exportXLS()">Ekspor Excel</button></div></div>
-  <div class="card"><h3>Sinkron antar perangkat</h3><p id="cst" style="color:var(--mut);font-size:14px;margin-bottom:14px">${esc(cloudStatus)}</p><div class="row" style="justify-content:flex-start;margin-top:0"><button class="btn" onclick="signIn()">Masuk dengan Google</button><button class="btn ghost" onclick="signOutCloud()">Keluar</button></div></div>
+V.export=()=>ban('Ekspor & sinkron','Sinkron antar perangkat, ekspor rangkuman, dan cadangan data')+`
+  <div class="card" style="margin-top:-24px"><h3>Sinkron antar perangkat</h3>
+    <p id="cst" style="color:var(--mut);font-size:14px;margin-bottom:8px;display:flex;align-items:center;gap:8px"><span class="sync-dot ${syncState}"></span><span>${esc(cloudStatus)}</span></p>
+    <div class="code-box"><span>Kode sinkron: <code>${esc(COUPLE_ID)}</code></span><button class="btn ghost sm" onclick="editCoupleCode()">Ubah</button></div>
+    <p style="color:var(--mut);font-size:13px;margin-bottom:12px">Buka halaman ini dengan kode yang sama di HP pasangan atau laptop agar semua perubahan otomatis tersinkron.</p>
+    <div class="row" style="justify-content:flex-start;margin-top:0">
+      <button class="btn sm" onclick="shareSyncLink()">Salin link sinkron</button>
+      <button class="btn ghost sm" onclick="syncNow()">Sinkron sekarang</button>
+    </div>
+    <div class="row" style="justify-content:flex-start;margin-top:10px">
+      <button class="btn ghost sm" onclick="signIn()">${user&&user.email?'Ganti akun Google':'Masuk dengan Google'}</button>
+      ${user&&user.email?'<button class="btn ghost sm" onclick="signOutCloud()">Keluar Google</button>':''}
+    </div>
+    ${syncHelpHTML()}
+  </div>
+  <div class="card"><h3>Ekspor rangkuman</h3><p style="color:var(--mut);font-size:14px;margin-bottom:16px">PDF: pilih Simpan ke File atau Simpan PDF di layar cetak. Excel: file .xls berisi semua bagian dalam beberapa tabel.</p><div class="row" style="justify-content:flex-start;margin-top:0"><button class="btn" onclick="exportPDF()">Ekspor PDF</button><button class="btn ghost" onclick="exportXLS()">Ekspor Excel</button></div></div>
   <div class="card"><h3>Cadangan data</h3><p style="color:var(--mut);font-size:14px;margin-bottom:16px">Simpan data agar tidak hilang, lalu impor kembali kapan saja.</p><div class="row" style="justify-content:flex-start;margin-top:0"><button class="btn ghost" onclick="exportData()">Unduh backup</button><button class="btn ghost" onclick="$('#importIn').click()">Impor backup</button></div></div>`;
 let calM=new Date(S.date+'T00:00:00'); calM=new Date(calM.getFullYear(),calM.getMonth(),1);
 let calSel=S.date;
@@ -656,19 +703,43 @@ function render(){
   $('#bot').innerHTML=MAIN.map(k=>{const t=TABS.find(x=>x[0]===k);return `<button class="${cur===k?'on':''}" onclick="go('${k}')"><span class="ic">${IC[k]}</span>${t[2]}</button>`;}).join('')
     +`<button class="${!MAIN.includes(cur)?'on':''}" onclick="openMore()"><span class="ic">${IC.more}</span>Lainnya</button>`;
   $('#view').innerHTML=V[cur]();
-  pushCloud();
 }
 
 
 
 $('#fileIn').onchange=async e=>{
-  for(const f of e.target.files){const d=await compress(f); if(pickFor==='cover') S.cover=d; else S.photos.push(d);}
-  e.target.value=''; render();
+  const ops=[];
+  S.photoIds=S.photoIds||[];
+  for(const f of e.target.files){
+    const d=await compress(f);
+    if(pickFor==='cover'){
+      S.cover=d;
+      S.coverId='cover';
+      mediaCache.cover=d;
+      ops.push({type:'put',id:'cover',data:d});
+    } else {
+      const pid='ph_'+nid();
+      S.photos.push(d);
+      S.photoIds.push(pid);
+      mediaCache[pid]=d;
+      ops.push({type:'put',id:pid,data:d});
+    }
+  }
+  e.target.value='';
+  if(ops.length) commit(ops);
 };
 $('#importIn').onchange=e=>{
   const f=e.target.files[0]; if(!f) return;
   const r=new FileReader();
-  r.onload=()=>{try{Object.assign(S,JSON.parse(r.result));render();}catch(_){}};
+  r.onload=()=>{
+    try{
+      const parsed=JSON.parse(r.result);
+      normalizeState(parsed);
+      const ops=extractMediaOps();
+      commit(ops);
+      toast('Data backup berhasil diimpor & disinkronkan');
+    }catch(_){toast('File backup tidak valid');}
+  };
   r.readAsText(f); e.target.value='';
 };
 if(0)(function intro(){
@@ -698,56 +769,407 @@ if(0)(function intro(){
     else { tl.querySelector('.caret')?.remove(); $('.intro-btn').classList.add('show'); }
   },2000);
 })();
-/* ===== SINKRON FIREBASE =====
-   1. Isi FB_CONFIG dengan konfigurasi dari Firebase console (Project settings > Your apps > Web).
-   2. COUPLE_ID adalah kode rahasia pasangan. Isi dengan kata acak yang panjang, dan jangan dibagikan ke orang lain.
-   3. Aktifkan Authentication > Google, dan Firestore Database. Lalu pasang aturan keamanan di bawah. */
+/* ===== SINKRON FIREBASE MULTI-PERANGKAT =====
+   1. Data utama disimpan di Firestore: weddings/{COUPLE_ID}
+   2. Foto (cover, galeri, foto vendor) disimpan terpisah di subkoleksi: weddings/{COUPLE_ID}/media/{id}
+      agar tidak pernah melebihi batas 1 MB per dokumen Firestore.
+   3. Data juga selalu dicadangkan ke localStorage agar aman saat offline / refresh. */
 const FB_CONFIG={apiKey:'AIzaSyAeBNIWDVJ9FRCCyqy73wiAIvZ8lWsgB3Y',authDomain:'wedding-kita-b1226.firebaseapp.com',projectId:'wedding-kita-b1226',storageBucket:'wedding-kita-b1226.firebasestorage.app',messagingSenderId:'847307825513',appId:'1:847307825513:web:387fbac2f011246bee1df8'};
-const COUPLE_ID='nurul-arief-7f3k9x2m';
-let db=null, auth=null, unsub=null, user=null, saveT=null, fromCloud=false, cloudStatus='Belum terhubung ke Firebase';
-const cloudOK=()=>FB_CONFIG.projectId!=='GANTI';
-const setStatus=()=>{const el=document.getElementById('cst'); if(el) el.textContent=cloudStatus;};
-const clean=()=>JSON.parse(JSON.stringify(S));
+const DEFAULT_COUPLE_ID='nurul-arief-7f3k9x2m';
+const DEFAULT_S=JSON.parse(JSON.stringify(S));
+
+function lsGet(k){try{return localStorage.getItem(k);}catch(_){return null;}}
+function lsSet(k,v){try{localStorage.setItem(k,v);return true;}catch(_){return false;}}
+function getCoupleId(){
+  try{
+    const qs=new URLSearchParams(location.search);
+    const hq=location.hash.includes('kode=')?new URLSearchParams(location.hash.replace(/^#/,'')):null;
+    const fromUrl=(qs.get('kode')||qs.get('room')||(hq&&hq.get('kode'))||'').replace(/[^a-zA-Z0-9_-]/g,'');
+    if(fromUrl.length>=4){lsSet('wp_couple_id',fromUrl); return fromUrl;}
+  }catch(_){}
+  const saved=(lsGet('wp_couple_id')||'').replace(/[^a-zA-Z0-9_-]/g,'');
+  return saved.length>=4?saved:DEFAULT_COUPLE_ID;
+}
+
+let COUPLE_ID=getCoupleId();
+let db=null, auth=null, unsub=null, unsubMedia=null, user=null, saveT=null;
+let cloudReady=false, pendingPush=false, manualSignOut=false, needRenderOnClose=false;
+let syncState='off', cloudStatus='Menghubungkan sinkron...', lastSyncAt=null, lastSyncErr='';
+let mediaCache={}, pendingMediaOps={};
+let toastT=null;
+
+function toast(msg){
+  const el=$('#toast'); if(!el) return;
+  el.textContent=msg; el.classList.add('show');
+  clearTimeout(toastT);
+  toastT=setTimeout(()=>el.classList.remove('show'),2800);
+}
+function copyText(txt,okMsg){
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(()=>toast(okMsg||'Disalin!')).catch(()=>fallbackCopy(txt,okMsg));
+  } else fallbackCopy(txt,okMsg);
+}
+function fallbackCopy(txt,okMsg){
+  try{
+    const ta=document.createElement('textarea');
+    ta.value=txt; ta.style.cssText='position:fixed;opacity:0;top:0;left:0';
+    document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); ta.remove();
+    toast(okMsg||'Disalin!');
+  }catch(_){toast('Gagal menyalin otomatis. Salin manual: '+txt);}
+}
+function syncBadgeText(){
+  if(syncState==='ok') return 'Tersinkron';
+  if(syncState==='busy') return 'Menyinkron...';
+  if(syncState==='err') return 'Cek sinkron';
+  return navigator.onLine?'Offline / Lokal':'Offline (tersimpan lokal)';
+}
+function setStatus(state,msg,errCode){
+  if(state) syncState=state;
+  if(msg) cloudStatus=msg;
+  if(errCode!==undefined) lastSyncErr=errCode;
+  const el=document.getElementById('cst');
+  if(el) el.innerHTML=`<span class="sync-dot ${syncState}"></span><span>${esc(cloudStatus)}</span>`;
+  const pill=document.getElementById('syncPill');
+  if(pill) pill.innerHTML=`<span class="sync-dot ${syncState}"></span><span>${esc(syncBadgeText())}</span>`;
+}
+function syncHelpHTML(){
+  if(syncState!=='err') return '';
+  const rules=`rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /weddings/{coupleId} {\n      allow read, write: if request.auth != null;\n      match /media/{mediaId} {\n        allow read, write: if request.auth != null;\n      }\n    }\n  }\n}`;
+  return `<div class="sync-help"><b>Cara memperbaiki sinkron di Firebase Console:</b><br>1. Buka <b>Authentication &gt; Sign-in method</b>, aktifkan <b>Anonymous</b> dan <b>Google</b>.<br>2. Buka <b>Authentication &gt; Settings &gt; Authorized domains</b>, tambahkan domain web Anda.<br>3. Buka <b>Firestore Database &gt; Rules</b>, pastikan izin mencakup subkoleksi <code>media</code>:<pre>${esc(rules)}</pre></div>`;
+}
+
+function normalizeState(raw){
+  if(!raw||typeof raw!=='object') return;
+  const base=JSON.parse(JSON.stringify(DEFAULT_S));
+  Object.assign(S,base,raw);
+  ['tasks','guests','budget','vendors','docs','after','notes','photos','events'].forEach(k=>{if(!Array.isArray(S[k])) S[k]=[];});
+  if(!S.savings||typeof S.savings!=='object') S.savings={target:50000000,deposits:[]};
+  if(!Array.isArray(S.savings.deposits)) S.savings.deposits=[];
+  if(!Array.isArray(S.photoIds)) S.photoIds=[];
+}
+function hydrateMedia(){
+  if(S.coverId&&mediaCache[S.coverId]) S.cover=mediaCache[S.coverId];
+  if(Array.isArray(S.photoIds)&&S.photoIds.length){
+    const hydrated=S.photoIds.map(id=>mediaCache[id]).filter(Boolean);
+    if(hydrated.length) S.photos=hydrated;
+  }
+  if(Array.isArray(S.vendors)){
+    S.vendors.forEach(v=>{if(v.fotoId&&mediaCache[v.fotoId]) v.foto=mediaCache[v.fotoId];});
+  }
+}
+function extractMediaOps(){
+  const ops=[];
+  if(S.cover&&S.cover.startsWith('data:')){
+    S.coverId='cover'; mediaCache.cover=S.cover; ops.push({type:'put',id:'cover',data:S.cover});
+  }
+  if(Array.isArray(S.photos)&&S.photos.length){
+    S.photoIds=S.photoIds||[];
+    S.photos.forEach((p,i)=>{
+      if(p&&p.startsWith('data:')){
+        const pid=S.photoIds[i]||('ph_'+(Date.now()+i));
+        S.photoIds[i]=pid; mediaCache[pid]=p; ops.push({type:'put',id:pid,data:p});
+      }
+    });
+  }
+  if(Array.isArray(S.vendors)){
+    S.vendors.forEach(v=>{
+      if(v.foto&&v.foto.startsWith('data:')){
+        v.fotoId=v.fotoId||('vn_'+v.id); mediaCache[v.fotoId]=v.foto; ops.push({type:'put',id:v.fotoId,data:v.foto});
+      }
+    });
+  }
+  return ops;
+}
+function mainPayload(){
+  const c=JSON.parse(JSON.stringify(S));
+  c.mediaV=2;
+  c.updatedAt=S.updatedAt||Date.now();
+  // Keep main Firestore doc light (< 1 MiB) by stripping base64 strings
+  if(c.cover&&c.cover.startsWith('data:')){c.coverId=c.coverId||'cover'; c.cover='';}
+  if(Array.isArray(c.photos)&&c.photos.length){c.photos=[];}
+  if(Array.isArray(c.vendors)){
+    c.vendors.forEach(v=>{if(v.foto&&v.foto.startsWith('data:')){v.fotoId=v.fotoId||('vn_'+v.id); v.foto='';}});
+  }
+  return c;
+}
+function storageKey(){return 'wp_state_v2_'+COUPLE_ID;}
+function saveLocal(){
+  const ok=lsSet(storageKey(),JSON.stringify(S));
+  if(!ok){
+    // Fallback without heavy base64 photos if localStorage quota exceeded
+    lsSet(storageKey(),JSON.stringify(mainPayload()));
+  }
+}
+function loadLocal(){
+  const raw=lsGet(storageKey());
+  if(!raw) return false;
+  try{
+    const parsed=JSON.parse(raw);
+    normalizeState(parsed);
+    if(S.cover&&S.cover.startsWith('data:')) mediaCache[S.coverId||'cover']=S.cover;
+    if(Array.isArray(S.photos)&&Array.isArray(S.photoIds)){
+      S.photos.forEach((p,i)=>{if(p&&S.photoIds[i]) mediaCache[S.photoIds[i]]=p;});
+    }
+    S.vendors.forEach(v=>{if(v.foto&&v.fotoId) mediaCache[v.fotoId]=v.foto;});
+    return true;
+  }catch(_){return false;}
+}
+
+function commit(mediaOps){
+  S.updatedAt=Date.now();
+  saveLocal();
+  if(Array.isArray(mediaOps)){
+    mediaOps.forEach(op=>{if(op&&op.id) pendingMediaOps[op.id]=op;});
+  }
+  pendingPush=true;
+  render();
+  pushCloud();
+}
+
+const cloudOK=()=>FB_CONFIG.projectId&&FB_CONFIG.projectId!=='GANTI';
+
 function initCloud(){
-  if(!cloudOK()||!window.firebase) return;
-  firebase.initializeApp(FB_CONFIG);
-  db=firebase.firestore(); auth=firebase.auth();
-  auth.onAuthStateChanged(u=>{
-    if(!u){auth.signInAnonymously().catch(e=>{cloudStatus='Gagal sinkron: '+e.code; setStatus();});}
-    user=u;
-    if(u){cloudStatus=u.email?'Masuk sebagai '+u.email:'Tersambung otomatis'; listen();}
-    else {unsub&&unsub(); cloudStatus='Belum masuk'; }
-    setStatus();
+  if(!cloudOK()||!window.firebase){
+    setStatus('off','Mode lokal (Firebase belum dimuat)');
+    return;
+  }
+  try{
+    if(!firebase.apps.length) firebase.initializeApp(FB_CONFIG);
+    db=firebase.firestore();
+    auth=firebase.auth();
+    db.enablePersistence({synchronizeTabs:true}).catch(()=>{});
+    auth.getRedirectResult().then(r=>{
+      if(r&&r.credential&&r.credential.accessToken){
+        gToken=r.credential.accessToken; gExp=Date.now()+50*60e3;
+        toast('Berhasil masuk dengan Google');
+        render();
+      }
+    }).catch(()=>{});
+    auth.onAuthStateChanged(u=>{
+      user=u;
+      if(u){
+        setStatus('busy',u.email?'Menghubungkan ('+u.email+')...':'Menghubungkan otomatis...','');
+        listen();
+      } else if(!manualSignOut){
+        setStatus('busy','Menyambungkan ke cloud...','');
+        auth.signInAnonymously().catch(e=>{
+          // Tetap coba listen jika Firestore rules mengizinkan akses langsung
+          listen(e.code);
+        });
+      } else {
+        setStatus('off','Keluar dari akun Google (data tetap tersimpan lokal)','');
+        listen();
+      }
+    });
+  }catch(e){
+    setStatus('err','Gagal inisialisasi Firebase: '+(e.message||e.code),e.code||'init');
+  }
+}
+
+function listen(authErrCode){
+  if(!db) return;
+  const ref=db.collection('weddings').doc(COUPLE_ID);
+  unsub&&unsub(); unsubMedia&&unsubMedia();
+  cloudReady=false;
+
+  unsubMedia=ref.collection('media').onSnapshot(qs=>{
+    let changed=false;
+    qs.docChanges().forEach(ch=>{
+      const id=ch.doc.id;
+      if(ch.type==='removed'){if(mediaCache[id]){delete mediaCache[id]; changed=true;}}
+      else {const d=ch.doc.data()?.data; if(d&&mediaCache[id]!==d){mediaCache[id]=d; changed=true;}}
+    });
+    if(changed){
+      hydrateMedia();
+      saveLocal();
+      if(!$('#modal').classList.contains('open')) render();
+      else needRenderOnClose=true;
+    }
+  },()=>{});
+
+  unsub=ref.onSnapshot({includeMetadataChanges:true},snap=>{
+    if(!snap.exists){
+      cloudReady=true;
+      const ops=extractMediaOps();
+      ops.forEach(op=>{pendingMediaOps[op.id]=op;});
+      pendingPush=true;
+      pushCloud(true);
+      return;
+    }
+    if(snap.metadata.hasPendingWrites){
+      setStatus(navigator.onLine?'busy':'off',navigator.onLine?'Menyimpan ke cloud...':'Offline · perubahan akan tersinkron saat online','');
+      return;
+    }
+    const remote=snap.data()||{};
+    const remoteTs=remote.updatedAt||0;
+    const localTs=S.updatedAt||0;
+
+    // Jika baru terhubung dan ada perubahan lokal offline yang lebih baru, dorong ke cloud
+    if(!cloudReady&&pendingPush&&localTs>remoteTs){
+      cloudReady=true;
+      pushCloud(true);
+      return;
+    }
+
+    cloudReady=true;
+    pendingPush=false;
+
+    // Migrasi foto lama yang masih inline di dokumen utama
+    if(remote.cover&&remote.cover.startsWith('data:')) mediaCache.cover=remote.cover;
+    if(Array.isArray(remote.photos)&&remote.photos.length){
+      remote.photos.forEach((p,i)=>{
+        if(p&&p.startsWith('data:')){
+          const pid=(remote.photoIds&&remote.photoIds[i])||('ph_legacy_'+i);
+          mediaCache[pid]=p;
+        }
+      });
+    }
+    if(Array.isArray(remote.vendors)){
+      remote.vendors.forEach(v=>{
+        if(v.foto&&v.foto.startsWith('data:')){
+          const vid=v.fotoId||('vn_'+v.id);
+          v.fotoId=vid; mediaCache[vid]=v.foto;
+        }
+      });
+    }
+
+    normalizeState(remote);
+    hydrateMedia();
+    saveLocal();
+    lastSyncAt=new Date();
+    const tStr=lastSyncAt.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
+    const acct=user&&user.email?' · '+user.email:'';
+    setStatus('ok',(snap.metadata.fromCache&&!navigator.onLine?'Offline (cache)':'Tersinkron '+tStr)+acct,'');
+
+    if(!$('#modal').classList.contains('open')) render();
+    else needRenderOnClose=true;
+  },err=>{
+    const code=err.code||authErrCode||'unknown';
+    let msg='Gagal sinkron ('+code+')';
+    if(code==='permission-denied') msg='Akses Firestore ditolak (permission-denied). Periksa Authentication & Firestore Rules.';
+    else if(code==='unavailable') msg='Sedang offline · perubahan tersimpan di perangkat ini.';
+    setStatus(code==='unavailable'?'off':'err',msg,code);
+    if(cur==='export') render();
   });
 }
-function listen(){
+
+async function flushCloud(){
+  if(!db||!cloudReady) return;
   const ref=db.collection('weddings').doc(COUPLE_ID);
-  unsub&&unsub();
-  unsub=ref.onSnapshot(snap=>{
-    if(!snap.exists){ref.set(clean());return;}
-    if(snap.metadata.hasPendingWrites) return;
-    fromCloud=true;
-    Object.assign(S,snap.data());
-    if(!$('#modal').classList.contains('open')) render();
-    fromCloud=false;
-    cloudStatus='Tersinkron'+(user&&user.email?' · '+user.email:'');
-    setStatus();
-  },err=>{cloudStatus='Gagal sinkron: '+err.code; setStatus();});
+  setStatus('busy','Menyimpan ke cloud...');
+  try{
+    const ops=Object.values(pendingMediaOps);
+    pendingMediaOps={};
+    for(const op of ops){
+      const mRef=ref.collection('media').doc(String(op.id));
+      if(op.type==='del') await mRef.delete();
+      else await mRef.set({data:op.data,updatedAt:Date.now()});
+    }
+    await ref.set(mainPayload(),{merge:true});
+    pendingPush=false;
+    lastSyncAt=new Date();
+    const tStr=lastSyncAt.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
+    const acct=user&&user.email?' · '+user.email:'';
+    setStatus('ok','Tersinkron '+tStr+acct,'');
+  }catch(e){
+    const code=e.code||'write-error';
+    setStatus(navigator.onLine?'err':'off',navigator.onLine?'Gagal simpan ke cloud ('+code+')':'Offline · tersimpan lokal, otomatis sinkron saat online',code);
+    if(cur==='export') render();
+  }
 }
-function pushCloud(){
-  if(!db||!user||fromCloud) return;
+
+function pushCloud(immediate){
+  if(!db||!cloudReady) return;
   clearTimeout(saveT);
-  saveT=setTimeout(()=>{
-    db.collection('weddings').doc(COUPLE_ID).set(clean()).catch(e=>{cloudStatus='Gagal simpan: '+e.code; setStatus();});
-  },700);
+  if(immediate){flushCloud(); return;}
+  setStatus('busy','Menyimpan...');
+  saveT=setTimeout(flushCloud,600);
 }
+
+function syncNow(){
+  if(!db){initCloud(); toast('Mencoba menghubungkan...'); return;}
+  if(!cloudReady){listen(); toast('Menghubungkan ke cloud...'); return;}
+  const ops=extractMediaOps();
+  ops.forEach(op=>{pendingMediaOps[op.id]=op;});
+  flushCloud().then(()=>toast('Sinkronisasi selesai'));
+}
+
+function shareSyncLink(){
+  let shareVal=COUPLE_ID;
+  try{
+    if(location.protocol==='http:'||location.protocol==='https:'){
+      const u=new URL(location.href);
+      u.searchParams.set('kode',COUPLE_ID);
+      shareVal=u.toString();
+      copyText(shareVal,'Link sinkron disalin! Buka di perangkat lain.');
+      return;
+    }
+  }catch(_){}
+  copyText(shareVal,'Kode sinkron disalin! Masukkan kode ini di perangkat lain.');
+}
+
+function editCoupleCode(){
+  openForm('Kode sinkron pasangan',[{k:'code',l:'Kode rahasia (huruf, angka, tanda hubung)'}],{code:COUPLE_ID},o=>{
+    const cleanCode=String(o.code||'').replace(/[^a-zA-Z0-9_-]/g,'');
+    if(cleanCode.length<4){toast('Kode minimal 4 karakter'); return;}
+    COUPLE_ID=cleanCode;
+    lsSet('wp_couple_id',COUPLE_ID);
+    try{
+      if(location.protocol==='http:'||location.protocol==='https:'){
+        const u=new URL(location.href); u.searchParams.set('kode',COUPLE_ID);
+        history.replaceState(null,'',u.toString());
+      }
+    }catch(_){}
+    mediaCache={}; pendingMediaOps={}; pendingPush=false; cloudReady=false;
+    if(!loadLocal()) normalizeState(DEFAULT_S);
+    listen();
+    toast('Kode sinkron diubah ke '+COUPLE_ID);
+    render();
+    return false;
+  });
+}
+
 function signIn(){
-  if(!auth){alert('Isi konfigurasi Firebase dulu di kode.');return;}
+  if(!auth){toast('Konfigurasi Firebase belum tersedia.');return;}
+  manualSignOut=false;
   const p=new firebase.auth.GoogleAuthProvider();
   p.addScope('https://www.googleapis.com/auth/calendar.events');
-  auth.signInWithPopup(p).then(r=>{gToken=r.credential&&r.credential.accessToken; gExp=Date.now()+50*60e3; render();}).catch(e=>{cloudStatus='Gagal masuk: '+e.code; setStatus();});
+  auth.signInWithPopup(p).then(r=>{
+    gToken=r.credential&&r.credential.accessToken;
+    gExp=Date.now()+50*60e3;
+    toast('Masuk sebagai '+(r.user&&r.user.email||'Google'));
+    render();
+  }).catch(e=>{
+    if(e.code==='auth/popup-blocked'||e.code==='auth/operation-not-supported-in-this-environment'){
+      toast('Mengalihkan ke login Google...');
+      auth.signInWithRedirect(p).catch(err=>{
+        setStatus('err','Gagal masuk Google: '+err.code,err.code);
+        toast('Login Google gagal: '+err.code);
+      });
+    } else {
+      setStatus('err','Gagal masuk Google: '+e.code,e.code);
+      toast('Gagal masuk: '+e.code);
+    }
+  });
 }
-function signOutCloud(){gToken=null;auth&&auth.signOut();}
+
+function signOutCloud(){
+  manualSignOut=true;
+  gToken=null;
+  if(auth) auth.signOut().then(()=>{toast('Berhasil keluar dari akun Google'); render();});
+}
+
+window.addEventListener('online',()=>{
+  setStatus('busy','Kembali online · menyinkronkan...');
+  if(pendingPush&&cloudReady) flushCloud();
+  else if(db&&!cloudReady) listen();
+});
+window.addEventListener('offline',()=>{
+  setStatus('off','Offline · perubahan tersimpan di perangkat ini');
+});
+
+loadLocal();
 initCloud();
 
 if(0)(function introCute(){
