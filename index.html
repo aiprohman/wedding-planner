@@ -702,8 +702,8 @@ if(0)(function intro(){
    1. Isi FB_CONFIG dengan konfigurasi dari Firebase console (Project settings > Your apps > Web).
    2. COUPLE_ID adalah kode rahasia pasangan. Isi dengan kata acak yang panjang, dan jangan dibagikan ke orang lain.
    3. Aktifkan Authentication > Google, dan Firestore Database. Lalu pasang aturan keamanan di bawah. */
-const FB_CONFIG={apiKey:'GANTI',authDomain:'GANTI',projectId:'GANTI',storageBucket:'GANTI',messagingSenderId:'GANTI',appId:'GANTI'};
-const COUPLE_ID='GANTI-kode-rahasia-kalian-yang-panjang';
+const FB_CONFIG={apiKey:'AIzaSyAeBNIWDVJ9FRCCyqy73wiAIvZ8lWsgB3Y',authDomain:'wedding-kita-b1226.firebaseapp.com',projectId:'wedding-kita-b1226',storageBucket:'wedding-kita-b1226.firebasestorage.app',messagingSenderId:'847307825513',appId:'1:847307825513:web:387fbac2f011246bee1df8'};
+const COUPLE_ID='nurul-arief-7f3k9x2m';
 let db=null, auth=null, unsub=null, user=null, saveT=null, fromCloud=false, cloudStatus='Belum terhubung ke Firebase';
 const cloudOK=()=>FB_CONFIG.projectId!=='GANTI';
 const setStatus=()=>{const el=document.getElementById('cst'); if(el) el.textContent=cloudStatus;};
