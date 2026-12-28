@@ -713,8 +713,9 @@ function initCloud(){
   firebase.initializeApp(FB_CONFIG);
   db=firebase.firestore(); auth=firebase.auth();
   auth.onAuthStateChanged(u=>{
+    if(!u){auth.signInAnonymously().catch(e=>{cloudStatus='Gagal sinkron: '+e.code; setStatus();});}
     user=u;
-    if(u){cloudStatus='Masuk sebagai '+(u.email||u.displayName||'akun Google'); listen();}
+    if(u){cloudStatus=u.email?'Masuk sebagai '+u.email:'Tersambung otomatis'; listen();}
     else {unsub&&unsub(); cloudStatus='Belum masuk'; }
     setStatus();
   });
@@ -729,7 +730,7 @@ function listen(){
     Object.assign(S,snap.data());
     if(!$('#modal').classList.contains('open')) render();
     fromCloud=false;
-    cloudStatus='Tersinkron · '+(user?user.email:'');
+    cloudStatus='Tersinkron'+(user&&user.email?' · '+user.email:'');
     setStatus();
   },err=>{cloudStatus='Gagal sinkron: '+err.code; setStatus();});
 }
