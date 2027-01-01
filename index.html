@@ -370,7 +370,7 @@ const CFG={
 
 let cur='home', GF='Semua', pickFor='photos';
 
-function openForm(title,F,v,save,del){
+function openForm(title,F,v,save,del,keys){
   PEND={};
   $('#sheet').innerHTML=`<h2>${title}</h2>`+F.map(f=>{
     const val=v?.[f.k]??'';
@@ -384,9 +384,9 @@ function openForm(title,F,v,save,del){
     const o={};
     F.forEach(f=>{if(f.type==='photo'){o[f.k]=PEND[f.k]??v?.[f.k]??'';return;} const el=$('#f_'+f.k); if(el) o[f.k]=f.type==='number'?(+el.value||0):el.value.trim();});
     if(!o[F[0].k]) return;
-    const ops=save(o); closeM(); if(ops!==false) commit(ops);
+    const ops=save(o); closeM(); if(ops!==false) commit(ops,keys);
   };
-  if(del) $('#fdel').onclick=()=>{const ops=del(); closeM(); commit(ops);};
+  if(del) $('#fdel').onclick=()=>{const ops=del(); closeM(); commit(ops,keys);};
   F.forEach(f=>{if(f.type==='photo') $('#f_'+f.k).onchange=async e=>{const file=e.target.files[0]; if(file) PEND[f.k]=await compress(file);};});
 }
 function editItem(col,id){
@@ -400,20 +400,19 @@ function editItem(col,id){
       mediaCache[target.fotoId]=o.foto;
       ops.push({type:'put',id:target.fotoId,data:o.foto});
     }
-    if(col==='events'){gcalSend(target).then(gid=>{if(gid){target.gid=gid;commit();}});}
     return ops;
   },it?()=>{
     const ops=[];
     if(col==='vendors'&&it.fotoId){delete mediaCache[it.fotoId]; ops.push({type:'del',id:it.fotoId});}
     S[col]=S[col].filter(x=>x.id!=id);
     return ops;
-  }:null);
+  }:null,[col]);
 }
-function editInfo(){openForm('Info pernikahan',CFG.info,S,o=>{Object.assign(S,o);});}
+function editInfo(){openForm('Info pernikahan',CFG.info,S,o=>{Object.assign(S,o);},null,['couple','date','venue']);}
 function closeM(){$('#modal').classList.remove('open'); if(needRenderOnClose){needRenderOnClose=false; render();}}
-function tog(col,id,k){const it=S[col].find(x=>x.id==id); if(it) it[k]=!it[k]; commit();}
-function cycR(id){const g=S.guests.find(x=>x.id==id);if(!g)return;const o=['Belum','Hadir','Tidak hadir'];g.rsvp=o[(o.indexOf(g.rsvp)+1)%3];commit();}
-function cycD(id){const d=S.docs.find(x=>x.id==id);if(!d)return;const o=['Belum','Proses','Siap'];d.st=o[(o.indexOf(d.st)+1)%3];commit();}
+function tog(col,id,k){const it=S[col].find(x=>x.id==id); if(it) it[k]=!it[k]; commit(null,[col]);}
+function cycR(id){const g=S.guests.find(x=>x.id==id);if(!g)return;const o=['Belum','Hadir','Tidak hadir'];g.rsvp=o[(o.indexOf(g.rsvp)+1)%3];commit(null,['guests']);}
+function cycD(id){const d=S.docs.find(x=>x.id==id);if(!d)return;const o=['Belum','Proses','Siap'];d.st=o[(o.indexOf(d.st)+1)%3];commit(null,['docs']);}
 function go(k){cur=k;closeM();window.scrollTo(0,0);render();}
 function enter(){$('#intro').classList.add('hide');}
 function openMore(){
@@ -422,14 +421,14 @@ function openMore(){
   $('#modal').classList.add('open');
 }
 function pick(t){pickFor=t;$('#fileIn').click();}
-function compress(file){return new Promise(res=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,900/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));c.getContext('2d').drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',.72));};im.src=r.result;};r.readAsDataURL(file);});}
+function compress(file){return new Promise(res=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,800/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));c.getContext('2d').drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',.7));};im.src=r.result;};r.readAsDataURL(file);});}
 function delPhoto(i){
   const pid=S.photoIds&&S.photoIds[i];
   S.photos.splice(i,1);
   if(S.photoIds) S.photoIds.splice(i,1);
   const ops=[];
   if(pid){delete mediaCache[pid]; ops.push({type:'del',id:pid});}
-  closeM(); commit(ops);
+  closeM(); commit(ops,['photos','photoIds']);
 }
 function openPhoto(i){
   $('#sheet').innerHTML=`<img src="${S.photos[i]}" alt="Foto ${i+1}" style="width:100%;border-radius:999px 999px 24px 24px"><div class="row"><button class="btn ghost" onclick="closeM()">Tutup</button><button class="btn rose" onclick="delPhoto(${i})">Hapus foto</button></div>`;
@@ -458,7 +457,7 @@ V.home=()=>{
   const td=S.tasks.filter(t=>t.done).length, tt=S.tasks.length;
   const hadir=S.guests.filter(g=>g.rsvp==='Hadir');
   const pax=hadir.reduce((a,g)=>a+1+(+g.pen||0),0);
-  const est=S.budget.reduce((a,b)=>a+ +b.est,0), act=S.budget.reduce((a,b)=>a+ +b.act,0);
+  const est=S.estTotal!=null?+S.estTotal:S.budget.reduce((a,b)=>a+ +b.est,0), act=S.budget.reduce((a,b)=>a+ +b.act,0);
   const next=S.tasks.filter(t=>!t.done).slice(0,3);
   const dt=new Date(S.date+'T00:00:00').toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
   return `
@@ -467,7 +466,7 @@ V.home=()=>{
     <p class="kick">${esc(S.couple)}</p>
     <h1>${dl>0?`${dl} hari lagi`:'Selamat menikah!'}</h1>
     <p>${dt}${S.venue?' · '+esc(S.venue):''}</p>
-    <button class="sync-pill" onclick="go('export')" id="syncPill"><span class="sync-dot ${syncState}"></span><span>${esc(syncBadgeText())}</span></button>
+    <button class="sync-pill" onclick="openSyncSheet()" id="syncPill"><span class="sync-dot ${syncState}"></span><span>${esc(syncBadgeText())}</span></button>
     <div class="hbtns"><button class="btn mus" onclick="go('tasks')">Lihat persiapan</button><button class="btn light" onclick="editInfo()">Edit info</button></div>
     <div class="scal"></div>
   </section>
@@ -567,18 +566,15 @@ function exportPDF(){
   w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Rangkuman ${esc(S.couple)}</title><style>body{font-family:Georgia,serif;color:#3A2A2A;padding:24px;max-width:820px;margin:auto}h1{color:#7B2D3B;font-weight:400;font-size:30px}h2{color:#7B2D3B;font-weight:400;font-size:18px;margin:22px 0 8px}table{width:100%;border-collapse:collapse;font-size:11px;margin-bottom:6px}td,th{border:1px solid #ddd;padding:5px 6px;text-align:left;vertical-align:top}th{background:#F8E1E6}tr{page-break-inside:avoid}</style></head><body>${docHTML()}</body></html>`);
   w.document.close(); w.focus(); setTimeout(()=>w.print(),500);
 }
-V.export=()=>ban('Ekspor & sinkron','Sinkron antar perangkat, ekspor rangkuman, dan cadangan data')+`
-  <div class="card" style="margin-top:-24px"><h3>Sinkron antar perangkat</h3>
+V.export=()=>ban('Ekspor & sinkron','Sinkron otomatis tanpa login, ekspor rangkuman, dan cadangan data')+`
+  <div class="card" style="margin-top:-24px"><h3>Sinkron antar perangkat & orang lain</h3>
     <p id="cst" style="color:var(--mut);font-size:14px;margin-bottom:8px;display:flex;align-items:center;gap:8px"><span class="sync-dot ${syncState}"></span><span>${esc(cloudStatus)}</span></p>
-    <div class="code-box"><span>Kode sinkron: <code>${esc(COUPLE_ID)}</code></span><button class="btn ghost sm" onclick="editCoupleCode()">Ubah</button></div>
-    <p style="color:var(--mut);font-size:13px;margin-bottom:12px">Buka halaman ini dengan kode yang sama di HP pasangan atau laptop agar semua perubahan otomatis tersinkron.</p>
+    <div class="code-box"><span>Kode ruang: <code>${esc(COUPLE_ID)}</code></span><button class="btn ghost sm" onclick="editCoupleCode()">Ubah</button></div>
+    <p style="color:var(--mut);font-size:13px;margin-bottom:12px">Tanpa perlu login atau buat akun. Bagikan link atau kode ruang di atas ke pasangan, keluarga, atau WO agar semua perangkat otomatis tersinkron real-time.</p>
     <div class="row" style="justify-content:flex-start;margin-top:0">
-      <button class="btn sm" onclick="shareSyncLink()">Salin link sinkron</button>
+      <button class="btn sm" onclick="shareSyncLink()">Salin link</button>
+      <button class="btn mus sm" onclick="shareWhatsApp()">Kirim WhatsApp</button>
       <button class="btn ghost sm" onclick="syncNow()">Sinkron sekarang</button>
-    </div>
-    <div class="row" style="justify-content:flex-start;margin-top:10px">
-      <button class="btn ghost sm" onclick="signIn()">${user&&user.email?'Ganti akun Google':'Masuk dengan Google'}</button>
-      ${user&&user.email?'<button class="btn ghost sm" onclick="signOutCloud()">Keluar Google</button>':''}
     </div>
     ${syncHelpHTML()}
   </div>
@@ -630,32 +626,10 @@ V.calendar=()=>{
     <div class="cal-grid">${['Min','Sen','Sel','Rab','Kam','Jum','Sab'].map(x=>`<span class="dh">${x}</span>`).join('')}${grid}</div>
   </div>
   <div class="card"><h3>${pick}</h3>${list.length?list.map(itemEv).join(''):'<p style="color:var(--mut)">Belum ada acara di tanggal ini.</p>'}</div>
-  <div class="card"><h3>Google Calendar</h3><p style="color:var(--mut);font-size:14px;margin-bottom:12px">${gcalOK()?'Terhubung. Acara baru otomatis masuk ke Google Calendar.':'Belum terhubung. Hubungkan supaya acara baru otomatis masuk ke Google Calendar.'}</p><button class="btn ghost" onclick="signIn()">${gcalOK()?'Perbarui koneksi':'Hubungkan Google Calendar'}</button></div>
   <div class="btnrow"><button class="btn" onclick="editItem('events')">+ Acara</button><button class="btn ghost" onclick="exportICS()">Ekspor semua ke kalender HP</button></div>`;
 };
-let gToken=null,gExp=0;
-const gcalOK=()=>!!gToken&&Date.now()<gExp;
-async function gcalSend(e){
-  if(!gcalOK()) return null;
-  const body={summary:e.t,description:e.note||'',reminders:{useDefault:false,overrides:e.remind==='Tidak ada'?[]:[{method:'popup',minutes:e.remind==='1 jam sebelumnya'?60:1440}]}};
-  if(e.time){
-    const s=new Date(`${e.date}T${e.time}:00`), f=new Date(s.getTime()+3600e3);
-    body.start={dateTime:`${e.date}T${e.time}:00`,timeZone:'Asia/Jakarta'};
-    body.end={dateTime:`${ymd(f)}T${pad(f.getHours())}:${pad(f.getMinutes())}:00`,timeZone:'Asia/Jakarta'};
-  } else {
-    const n=new Date(e.date+'T00:00:00'); n.setDate(n.getDate()+1);
-    body.start={date:e.date}; body.end={date:ymd(n)};
-  }
-  if(e.mail) body.attendees=[{email:e.mail}];
-  const base='https://www.googleapis.com/calendar/v3/calendars/primary/events';
-  try{
-    const r=await fetch(e.gid?`${base}/${e.gid}?sendUpdates=all`:`${base}?sendUpdates=all`,{method:e.gid?'PATCH':'POST',headers:{Authorization:'Bearer '+gToken,'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(!r.ok){cloudStatus='Gagal kirim ke Google Calendar ('+r.status+'). Hubungkan ulang.'; setStatus(); return null;}
-    return (await r.json()).id;
-  }catch(err){cloudStatus='Gagal terhubung ke Google Calendar'; setStatus(); return null;}
-}
 function editTarget(){
-  openForm('Target tabungan',[{k:'target',l:'Target (Rp)',type:'number'}],S.savings,o=>{S.savings.target=o.target;});
+  openForm('Target tabungan',[{k:'target',l:'Target (Rp)',type:'number'}],S.savings,o=>{S.savings.target=o.target;},null,['savings']);
 }
 function editDep(id){
   const it=id?S.savings.deposits.find(x=>x.id==id):null;
@@ -666,7 +640,7 @@ function editDep(id){
     {k:'note',l:'Catatan',type:'textarea'}
   ],it||{date:ymd(new Date()),who:'Nurul'},o=>{
     if(it) Object.assign(it,o); else S.savings.deposits.push({id:nid(),...o});
-  },it?()=>{S.savings.deposits=S.savings.deposits.filter(x=>x.id!=id)}:null);
+  },it?()=>{S.savings.deposits=S.savings.deposits.filter(x=>x.id!=id)}:null,['savings']);
 }
 function savingsCard(){
   const dep=[...S.savings.deposits].sort((a,b)=>a.date.localeCompare(b.date));
@@ -694,10 +668,10 @@ function savingsCard(){
 function editBud(id,k,label){
   const it=S.budget.find(x=>x.id==id);
   if(!it) return;
-  openForm('Ubah '+label.toLowerCase(),[{k,l:label+' (Rp)',type:'number'}],it,o=>{it[k]=o[k];});
+  openForm('Ubah '+label.toLowerCase(),[{k,l:label+' (Rp)',type:'number'}],it,o=>{it[k]=o[k];},null,['budget']);
 }
 function editEstTotal(){
-  openForm('Total estimasi',[{k:'total',l:'Total estimasi (Rp)',type:'number'}],{total:S.estTotal??S.budget.reduce((a,b)=>a+ +b.est,0)},o=>{S.estTotal=o.total;},()=>{S.estTotal=null;});
+  openForm('Total estimasi',[{k:'total',l:'Total estimasi (Rp)',type:'number'}],{total:S.estTotal??S.budget.reduce((a,b)=>a+ +b.est,0)},o=>{S.estTotal=o.total;},()=>{S.estTotal=null;},['estTotal']);
 }
 function render(){
   $('#bot').innerHTML=MAIN.map(k=>{const t=TABS.find(x=>x[0]===k);return `<button class="${cur===k?'on':''}" onclick="go('${k}')"><span class="ic">${IC[k]}</span>${t[2]}</button>`;}).join('')
@@ -726,7 +700,7 @@ $('#fileIn').onchange=async e=>{
     }
   }
   e.target.value='';
-  if(ops.length) commit(ops);
+  if(ops.length) commit(ops,pickFor==='cover'?['cover','coverId']:['photos','photoIds']);
 };
 $('#importIn').onchange=e=>{
   const f=e.target.files[0]; if(!f) return;
@@ -736,7 +710,7 @@ $('#importIn').onchange=e=>{
       const parsed=JSON.parse(r.result);
       normalizeState(parsed);
       const ops=extractMediaOps();
-      commit(ops);
+      commit(ops,['__all__']);
       toast('Data backup berhasil diimpor & disinkronkan');
     }catch(_){toast('File backup tidak valid');}
   };
@@ -769,14 +743,17 @@ if(0)(function intro(){
     else { tl.querySelector('.caret')?.remove(); $('.intro-btn').classList.add('show'); }
   },2000);
 })();
-/* ===== SINKRON FIREBASE MULTI-PERANGKAT =====
+/* ===== SINKRON FIREBASE MULTI-PERANGKAT & MULTI-ORANG (TANPA LOGIN) =====
    1. Data utama disimpan di Firestore: weddings/{COUPLE_ID}
-   2. Foto (cover, galeri, foto vendor) disimpan terpisah di subkoleksi: weddings/{COUPLE_ID}/media/{id}
+   2. Foto (cover, galeri, foto vendor) disimpan di subkoleksi: weddings/{COUPLE_ID}/media/{id}
       agar tidak pernah melebihi batas 1 MB per dokumen Firestore.
-   3. Data juga selalu dicadangkan ke localStorage agar aman saat offline / refresh. */
+   3. Perubahan dikirim per bagian (partial merge) agar dua orang yang mengedit bagian
+      berbeda secara bersamaan tidak saling menimpa.
+   4. Tidak memerlukan login: bekerja langsung dengan Firestore Rules terbuka maupun Anonymous Auth. */
 const FB_CONFIG={apiKey:'AIzaSyAeBNIWDVJ9FRCCyqy73wiAIvZ8lWsgB3Y',authDomain:'wedding-kita-b1226.firebaseapp.com',projectId:'wedding-kita-b1226',storageBucket:'wedding-kita-b1226.firebasestorage.app',messagingSenderId:'847307825513',appId:'1:847307825513:web:387fbac2f011246bee1df8'};
 const DEFAULT_COUPLE_ID='nurul-arief-7f3k9x2m';
 const DEFAULT_S=JSON.parse(JSON.stringify(S));
+const CLIENT_ID='c_'+Math.random().toString(36).slice(2,10);
 
 function lsGet(k){try{return localStorage.getItem(k);}catch(_){return null;}}
 function lsSet(k,v){try{localStorage.setItem(k,v);return true;}catch(_){return false;}}
@@ -792,10 +769,10 @@ function getCoupleId(){
 }
 
 let COUPLE_ID=getCoupleId();
-let db=null, auth=null, unsub=null, unsubMedia=null, user=null, saveT=null;
-let cloudReady=false, pendingPush=false, manualSignOut=false, needRenderOnClose=false;
-let syncState='off', cloudStatus='Menghubungkan sinkron...', lastSyncAt=null, lastSyncErr='';
-let mediaCache={}, pendingMediaOps={};
+let db=null, auth=null, unsub=null, unsubMedia=null, saveT=null;
+let cloudReady=false, pendingPush=false, needRenderOnClose=false, flushing=false;
+let syncState='off', cloudStatus='Menghubungkan sinkron otomatis...', lastSyncAt=null, lastSyncErr='', lastAppliedTs=0;
+let mediaCache={}, pendingMediaOps={}, dirtyKeys=new Set();
 let toastT=null;
 
 function toast(msg){
@@ -819,9 +796,9 @@ function fallbackCopy(txt,okMsg){
   }catch(_){toast('Gagal menyalin otomatis. Salin manual: '+txt);}
 }
 function syncBadgeText(){
-  if(syncState==='ok') return 'Tersinkron';
+  if(syncState==='ok') return 'Tersinkron otomatis';
   if(syncState==='busy') return 'Menyinkron...';
-  if(syncState==='err') return 'Cek sinkron';
+  if(syncState==='err') return 'Perlu cek Firebase';
   return navigator.onLine?'Offline / Lokal':'Offline (tersimpan lokal)';
 }
 function setStatus(state,msg,errCode){
@@ -832,11 +809,14 @@ function setStatus(state,msg,errCode){
   if(el) el.innerHTML=`<span class="sync-dot ${syncState}"></span><span>${esc(cloudStatus)}</span>`;
   const pill=document.getElementById('syncPill');
   if(pill) pill.innerHTML=`<span class="sync-dot ${syncState}"></span><span>${esc(syncBadgeText())}</span>`;
+  const mst=document.getElementById('mst');
+  if(mst) mst.innerHTML=`<span class="sync-dot ${syncState}"></span><span>${esc(cloudStatus)}</span>`;
 }
+const OPEN_RULES=`rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /weddings/{coupleId} {\n      allow read, write: if true;\n      match /media/{mediaId} {\n        allow read, write: if true;\n      }\n    }\n  }\n}`;
+function copyRules(){copyText(OPEN_RULES,'Firestore Rules disalin! Tempel di Firebase Console.');}
 function syncHelpHTML(){
   if(syncState!=='err') return '';
-  const rules=`rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /weddings/{coupleId} {\n      allow read, write: if request.auth != null;\n      match /media/{mediaId} {\n        allow read, write: if request.auth != null;\n      }\n    }\n  }\n}`;
-  return `<div class="sync-help"><b>Cara memperbaiki sinkron di Firebase Console:</b><br>1. Buka <b>Authentication &gt; Sign-in method</b>, aktifkan <b>Anonymous</b> dan <b>Google</b>.<br>2. Buka <b>Authentication &gt; Settings &gt; Authorized domains</b>, tambahkan domain web Anda.<br>3. Buka <b>Firestore Database &gt; Rules</b>, pastikan izin mencakup subkoleksi <code>media</code>:<pre>${esc(rules)}</pre></div>`;
+  return `<div class="sync-help"><b>Agar sinkron berjalan otomatis tanpa login di semua perangkat:</b><br>Buka <b>Firebase Console &gt; Firestore Database &gt; Rules</b>, ganti dengan aturan berikut lalu klik <b>Publish</b>:<pre>${esc(OPEN_RULES)}</pre><button class="btn ghost sm" style="margin-top:8px" onclick="copyRules()">Salin Rules</button></div>`;
 }
 
 function normalizeState(raw){
@@ -849,10 +829,15 @@ function normalizeState(raw){
   if(!Array.isArray(S.photoIds)) S.photoIds=[];
 }
 function hydrateMedia(){
-  if(S.coverId&&mediaCache[S.coverId]) S.cover=mediaCache[S.coverId];
-  if(Array.isArray(S.photoIds)&&S.photoIds.length){
-    const hydrated=S.photoIds.map(id=>mediaCache[id]).filter(Boolean);
-    if(hydrated.length) S.photos=hydrated;
+  if(S.mediaV>=2){
+    S.cover=S.coverId?(mediaCache[S.coverId]||S.cover||''):'';
+    S.photos=(S.photoIds||[]).map(id=>mediaCache[id]).filter(Boolean);
+  } else {
+    if(S.coverId&&mediaCache[S.coverId]) S.cover=mediaCache[S.coverId];
+    if(Array.isArray(S.photoIds)&&S.photoIds.length){
+      const hydrated=S.photoIds.map(id=>mediaCache[id]).filter(Boolean);
+      if(hydrated.length) S.photos=hydrated;
+    }
   }
   if(Array.isArray(S.vendors)){
     S.vendors.forEach(v=>{if(v.fotoId&&mediaCache[v.fotoId]) v.foto=mediaCache[v.fotoId];});
@@ -881,11 +866,20 @@ function extractMediaOps(){
   }
   return ops;
 }
+function sanitizeValue(k,val){
+  const c=JSON.parse(JSON.stringify(val===undefined?null:val));
+  if(k==='cover'&&typeof c==='string'&&c.startsWith('data:')) return '';
+  if(k==='photos') return [];
+  if(k==='vendors'&&Array.isArray(c)){
+    c.forEach(v=>{if(v.foto&&v.foto.startsWith('data:')){v.fotoId=v.fotoId||('vn_'+v.id); v.foto='';}});
+  }
+  return c;
+}
 function mainPayload(){
   const c=JSON.parse(JSON.stringify(S));
   c.mediaV=2;
   c.updatedAt=S.updatedAt||Date.now();
-  // Keep main Firestore doc light (< 1 MiB) by stripping base64 strings
+  c.lastClient=CLIENT_ID;
   if(c.cover&&c.cover.startsWith('data:')){c.coverId=c.coverId||'cover'; c.cover='';}
   if(Array.isArray(c.photos)&&c.photos.length){c.photos=[];}
   if(Array.isArray(c.vendors)){
@@ -893,13 +887,16 @@ function mainPayload(){
   }
   return c;
 }
+function partialPayload(keys){
+  if(!keys||!keys.size||keys.has('__all__')) return mainPayload();
+  const out={mediaV:2,updatedAt:S.updatedAt||Date.now(),lastClient:CLIENT_ID};
+  keys.forEach(k=>{out[k]=sanitizeValue(k,S[k]);});
+  return out;
+}
 function storageKey(){return 'wp_state_v2_'+COUPLE_ID;}
 function saveLocal(){
   const ok=lsSet(storageKey(),JSON.stringify(S));
-  if(!ok){
-    // Fallback without heavy base64 photos if localStorage quota exceeded
-    lsSet(storageKey(),JSON.stringify(mainPayload()));
-  }
+  if(!ok) lsSet(storageKey(),JSON.stringify(mainPayload()));
 }
 function loadLocal(){
   const raw=lsGet(storageKey());
@@ -916,12 +913,15 @@ function loadLocal(){
   }catch(_){return false;}
 }
 
-function commit(mediaOps){
+function commit(mediaOps,keys){
   S.updatedAt=Date.now();
+  S.lastClient=CLIENT_ID;
   saveLocal();
   if(Array.isArray(mediaOps)){
     mediaOps.forEach(op=>{if(op&&op.id) pendingMediaOps[op.id]=op;});
   }
+  if(Array.isArray(keys)&&keys.length) keys.forEach(k=>dirtyKeys.add(k));
+  else dirtyKeys.add('__all__');
   pendingPush=true;
   render();
   pushCloud();
@@ -937,31 +937,27 @@ function initCloud(){
   try{
     if(!firebase.apps.length) firebase.initializeApp(FB_CONFIG);
     db=firebase.firestore();
-    auth=firebase.auth();
+    try{db.settings({experimentalAutoDetectLongPolling:true,merge:true});}catch(_){}
     db.enablePersistence({synchronizeTabs:true}).catch(()=>{});
-    auth.getRedirectResult().then(r=>{
-      if(r&&r.credential&&r.credential.accessToken){
-        gToken=r.credential.accessToken; gExp=Date.now()+50*60e3;
-        toast('Berhasil masuk dengan Google');
-        render();
-      }
-    }).catch(()=>{});
-    auth.onAuthStateChanged(u=>{
-      user=u;
-      if(u){
-        setStatus('busy',u.email?'Menghubungkan ('+u.email+')...':'Menghubungkan otomatis...','');
-        listen();
-      } else if(!manualSignOut){
-        setStatus('busy','Menyambungkan ke cloud...','');
-        auth.signInAnonymously().catch(e=>{
-          // Tetap coba listen jika Firestore rules mengizinkan akses langsung
-          listen(e.code);
-        });
+    setStatus('busy','Menghubungkan sinkron otomatis...','');
+
+    // Coba Anonymous Auth secara diam-diam (tanpa layar login) agar tetap cocok
+    // baik dengan rules "allow read, write: if true;" maupun "if request.auth != null;"
+    let started=false;
+    const startListen=(errCode)=>{if(started) return; started=true; listen(errCode);};
+    if(firebase.auth){
+      auth=firebase.auth();
+      const guard=setTimeout(()=>startListen(),2200);
+      if(auth.currentUser){
+        clearTimeout(guard); startListen();
       } else {
-        setStatus('off','Keluar dari akun Google (data tetap tersimpan lokal)','');
-        listen();
+        auth.signInAnonymously()
+          .then(()=>{clearTimeout(guard); startListen();})
+          .catch(e=>{clearTimeout(guard); startListen(e.code);});
       }
-    });
+    } else {
+      startListen();
+    }
   }catch(e){
     setStatus('err','Gagal inisialisasi Firebase: '+(e.message||e.code),e.code||'init');
   }
@@ -990,30 +986,27 @@ function listen(authErrCode){
 
   unsub=ref.onSnapshot({includeMetadataChanges:true},snap=>{
     if(!snap.exists){
+      // PENTING: Jangan pernah menimpa server dengan data default saat snapshot masih berasal dari cache lokal kosong!
+      if(snap.metadata.fromCache){
+        setStatus(navigator.onLine?'busy':'off',navigator.onLine?'Mengambil data terbaru dari server...':'Offline · menampilkan data lokal','');
+        return;
+      }
       cloudReady=true;
       const ops=extractMediaOps();
       ops.forEach(op=>{pendingMediaOps[op.id]=op;});
+      dirtyKeys.add('__all__');
       pendingPush=true;
       pushCloud(true);
       return;
     }
     if(snap.metadata.hasPendingWrites){
-      setStatus(navigator.onLine?'busy':'off',navigator.onLine?'Menyimpan ke cloud...':'Offline · perubahan akan tersinkron saat online','');
+      setStatus(navigator.onLine?'busy':'off',navigator.onLine?'Menyimpan ke cloud...':'Offline · perubahan otomatis tersinkron saat online','');
       return;
     }
     const remote=snap.data()||{};
     const remoteTs=remote.updatedAt||0;
-    const localTs=S.updatedAt||0;
-
-    // Jika baru terhubung dan ada perubahan lokal offline yang lebih baru, dorong ke cloud
-    if(!cloudReady&&pendingPush&&localTs>remoteTs){
-      cloudReady=true;
-      pushCloud(true);
-      return;
-    }
-
-    cloudReady=true;
-    pendingPush=false;
+    const wasReady=cloudReady;
+    const fromOther=wasReady&&remote.lastClient&&remote.lastClient!==CLIENT_ID&&remoteTs!==lastAppliedTs;
 
     // Migrasi foto lama yang masih inline di dokumen utama
     if(remote.cover&&remote.cover.startsWith('data:')) mediaCache.cover=remote.cover;
@@ -1034,20 +1027,43 @@ function listen(authErrCode){
       });
     }
 
+    // Jika ada perubahan lokal yang belum terkirim, pertahankan bagian lokal yang sedang diedit
+    // sementara bagian lain tetap menerima pembaruan dari perangkat lain!
+    const preserved={};
+    if(pendingPush&&dirtyKeys.size&&!dirtyKeys.has('__all__')){
+      dirtyKeys.forEach(k=>{preserved[k]=S[k];});
+    }
+
+    const pushAllLocalFirst=!wasReady&&pendingPush&&dirtyKeys.has('__all__')&&(S.updatedAt||0)>remoteTs;
+    cloudReady=true;
+
+    if(pushAllLocalFirst){
+      pushCloud(true);
+      return;
+    }
+
     normalizeState(remote);
+    Object.keys(preserved).forEach(k=>{S[k]=preserved[k];});
     hydrateMedia();
     saveLocal();
-    lastSyncAt=new Date();
-    const tStr=lastSyncAt.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
-    const acct=user&&user.email?' · '+user.email:'';
-    setStatus('ok',(snap.metadata.fromCache&&!navigator.onLine?'Offline (cache)':'Tersinkron '+tStr)+acct,'');
+    lastAppliedTs=remoteTs;
 
+    if(pendingPush&&dirtyKeys.size){
+      pushCloud(true);
+    } else {
+      pendingPush=false;
+      lastSyncAt=new Date();
+      const tStr=lastSyncAt.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
+      setStatus('ok',snap.metadata.fromCache&&!navigator.onLine?'Offline (cache lokal)':'Tersinkron otomatis · '+tStr,'');
+    }
+
+    if(fromOther) toast('Data diperbarui dari perangkat lain ✨');
     if(!$('#modal').classList.contains('open')) render();
     else needRenderOnClose=true;
   },err=>{
     const code=err.code||authErrCode||'unknown';
     let msg='Gagal sinkron ('+code+')';
-    if(code==='permission-denied') msg='Akses Firestore ditolak (permission-denied). Periksa Authentication & Firestore Rules.';
+    if(code==='permission-denied') msg='Akses Firestore ditolak. Perlu atur Firestore Rules agar bisa sinkron tanpa login.';
     else if(code==='unavailable') msg='Sedang offline · perubahan tersimpan di perangkat ini.';
     setStatus(code==='unavailable'?'off':'err',msg,code);
     if(cur==='export') render();
@@ -1055,24 +1071,37 @@ function listen(authErrCode){
 }
 
 async function flushCloud(){
-  if(!db||!cloudReady) return;
+  if(!db||!cloudReady||flushing) return;
+  flushing=true;
   const ref=db.collection('weddings').doc(COUPLE_ID);
+  const keysToSend=new Set(dirtyKeys);
+  const ops=Object.values(pendingMediaOps);
+  dirtyKeys.clear();
+  pendingMediaOps={};
   setStatus('busy','Menyimpan ke cloud...');
   try{
-    const ops=Object.values(pendingMediaOps);
-    pendingMediaOps={};
     for(const op of ops){
       const mRef=ref.collection('media').doc(String(op.id));
       if(op.type==='del') await mRef.delete();
       else await mRef.set({data:op.data,updatedAt:Date.now()});
     }
-    await ref.set(mainPayload(),{merge:true});
+    if(keysToSend.size){
+      await ref.set(partialPayload(keysToSend),{merge:true});
+    }
+    flushing=false;
+    if(dirtyKeys.size||Object.keys(pendingMediaOps).length){
+      pushCloud(true);
+      return;
+    }
     pendingPush=false;
     lastSyncAt=new Date();
     const tStr=lastSyncAt.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
-    const acct=user&&user.email?' · '+user.email:'';
-    setStatus('ok','Tersinkron '+tStr+acct,'');
+    setStatus('ok','Tersinkron otomatis · '+tStr,'');
   }catch(e){
+    flushing=false;
+    // Kembalikan antrean yang gagal supaya bisa dikirim ulang otomatis saat online / retry
+    keysToSend.forEach(k=>dirtyKeys.add(k));
+    ops.forEach(op=>{if(op&&op.id) pendingMediaOps[op.id]=op;});
     const code=e.code||'write-error';
     setStatus(navigator.onLine?'err':'off',navigator.onLine?'Gagal simpan ke cloud ('+code+')':'Offline · tersimpan lokal, otomatis sinkron saat online',code);
     if(cur==='export') render();
@@ -1084,35 +1113,67 @@ function pushCloud(immediate){
   clearTimeout(saveT);
   if(immediate){flushCloud(); return;}
   setStatus('busy','Menyimpan...');
-  saveT=setTimeout(flushCloud,600);
+  saveT=setTimeout(flushCloud,450);
 }
 
 function syncNow(){
-  if(!db){initCloud(); toast('Mencoba menghubungkan...'); return;}
+  if(!db){initCloud(); toast('Menghubungkan ulang...'); return;}
   if(!cloudReady){listen(); toast('Menghubungkan ke cloud...'); return;}
   const ops=extractMediaOps();
   ops.forEach(op=>{pendingMediaOps[op.id]=op;});
-  flushCloud().then(()=>toast('Sinkronisasi selesai'));
+  dirtyKeys.add('__all__');
+  pendingPush=true;
+  flushCloud().then(()=>{if(syncState==='ok') toast('Semua data berhasil disinkronkan ✓');});
 }
 
-function shareSyncLink(){
-  let shareVal=COUPLE_ID;
+function getSyncUrl(){
   try{
     if(location.protocol==='http:'||location.protocol==='https:'){
       const u=new URL(location.href);
       u.searchParams.set('kode',COUPLE_ID);
-      shareVal=u.toString();
-      copyText(shareVal,'Link sinkron disalin! Buka di perangkat lain.');
-      return;
+      return u.toString();
     }
   }catch(_){}
-  copyText(shareVal,'Kode sinkron disalin! Masukkan kode ini di perangkat lain.');
+  return '';
+}
+
+function shareSyncLink(){
+  const url=getSyncUrl();
+  if(url){
+    copyText(url,'Link sinkron disalin! Kirim ke pasangan/keluarga, langsung tersinkron tanpa login.');
+  } else {
+    copyText(COUPLE_ID,'Kode ruang disalin! Masukkan kode ini di perangkat lain.');
+  }
+}
+
+function shareWhatsApp(){
+  const url=getSyncUrl();
+  const text=url
+    ? `Yuk buka Wedding Planner ${S.couple} di sini (otomatis sinkron tanpa login):\n${url}`
+    : `Kode sinkron Wedding Planner ${S.couple}: ${COUPLE_ID}\nBuka aplikasinya lalu masukkan kode tersebut di menu Sinkron.`;
+  window.open('https://wa.me/?text='+encodeURIComponent(text),'_blank','noopener');
+}
+
+function openSyncSheet(){
+  $('#sheet').innerHTML=`<h2>Sinkron & Bagikan</h2>
+    <p class="sub">Otomatis tersinkron di semua HP, laptop, dan orang lain tanpa perlu login.</p>
+    <p id="mst" style="color:var(--mut);font-size:14px;margin:14px 0 8px;display:flex;align-items:center;gap:8px"><span class="sync-dot ${syncState}"></span><span>${esc(cloudStatus)}</span></p>
+    <div class="code-box"><span>Kode ruang: <code>${esc(COUPLE_ID)}</code></span><button class="btn ghost sm" onclick="editCoupleCode()">Ubah</button></div>
+    <p style="color:var(--mut);font-size:13px;margin-bottom:14px">Siapa pun yang membuka link yang sama atau memakai kode ruang di atas akan melihat & mengedit data yang sama secara real-time.</p>
+    <div class="row" style="justify-content:flex-start;margin-top:0">
+      <button class="btn sm" onclick="shareSyncLink()">Salin link</button>
+      <button class="btn mus sm" onclick="shareWhatsApp()">Kirim WhatsApp</button>
+      <button class="btn ghost sm" onclick="syncNow()">Sinkron sekarang</button>
+    </div>
+    ${syncHelpHTML()}
+    <div class="row"><button class="btn ghost" onclick="closeM()">Tutup</button></div>`;
+  $('#modal').classList.add('open');
 }
 
 function editCoupleCode(){
-  openForm('Kode sinkron pasangan',[{k:'code',l:'Kode rahasia (huruf, angka, tanda hubung)'}],{code:COUPLE_ID},o=>{
+  openForm('Kode ruang sinkron',[{k:'code',l:'Kode bersama (minimal 4 karakter: huruf, angka, tanda hubung)'}],{code:COUPLE_ID},o=>{
     const cleanCode=String(o.code||'').replace(/[^a-zA-Z0-9_-]/g,'');
-    if(cleanCode.length<4){toast('Kode minimal 4 karakter'); return;}
+    if(cleanCode.length<4){toast('Kode minimal 4 karakter'); return false;}
     COUPLE_ID=cleanCode;
     lsSet('wp_couple_id',COUPLE_ID);
     try{
@@ -1121,43 +1182,13 @@ function editCoupleCode(){
         history.replaceState(null,'',u.toString());
       }
     }catch(_){}
-    mediaCache={}; pendingMediaOps={}; pendingPush=false; cloudReady=false;
+    mediaCache={}; pendingMediaOps={}; dirtyKeys.clear(); pendingPush=false; cloudReady=false; lastAppliedTs=0;
     if(!loadLocal()) normalizeState(DEFAULT_S);
     listen();
-    toast('Kode sinkron diubah ke '+COUPLE_ID);
+    toast('Terhubung ke ruang: '+COUPLE_ID);
     render();
     return false;
   });
-}
-
-function signIn(){
-  if(!auth){toast('Konfigurasi Firebase belum tersedia.');return;}
-  manualSignOut=false;
-  const p=new firebase.auth.GoogleAuthProvider();
-  p.addScope('https://www.googleapis.com/auth/calendar.events');
-  auth.signInWithPopup(p).then(r=>{
-    gToken=r.credential&&r.credential.accessToken;
-    gExp=Date.now()+50*60e3;
-    toast('Masuk sebagai '+(r.user&&r.user.email||'Google'));
-    render();
-  }).catch(e=>{
-    if(e.code==='auth/popup-blocked'||e.code==='auth/operation-not-supported-in-this-environment'){
-      toast('Mengalihkan ke login Google...');
-      auth.signInWithRedirect(p).catch(err=>{
-        setStatus('err','Gagal masuk Google: '+err.code,err.code);
-        toast('Login Google gagal: '+err.code);
-      });
-    } else {
-      setStatus('err','Gagal masuk Google: '+e.code,e.code);
-      toast('Gagal masuk: '+e.code);
-    }
-  });
-}
-
-function signOutCloud(){
-  manualSignOut=true;
-  gToken=null;
-  if(auth) auth.signOut().then(()=>{toast('Berhasil keluar dari akun Google'); render();});
 }
 
 window.addEventListener('online',()=>{
@@ -1207,7 +1238,7 @@ if(0)(function introCute(){
   const pet=(x,d)=>`<span class="pet" style="left:${x}%;animation-duration:${(6+Math.random()*4).toFixed(1)}s;animation-delay:${(-d).toFixed(1)}s"></span>`;
   $('#fx').innerHTML=[[10,26,16,0],[86,20,18,.8],[90,56,14,1.4],[6,60,12,.5],[50,4,14,1]].map(a=>sp(...a)).join('')
     +Array.from({length:8},(_,i)=>pet(6+i*12,i*1.1)).join('');
-  $('#ttl').textContent='Nurul & Arief';
+  $('#ttl').textContent=S.couple||'Nurul & Arief';
   const msg='Wedding Planner', tl=$('#tl'); let n=0;
   setTimeout(function type(){
     tl.textContent=msg.slice(0,n);
